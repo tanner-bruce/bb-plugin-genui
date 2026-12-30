@@ -6,22 +6,22 @@ const COMMON = [
   "Table", "Steps", "Badge", "Row", "Metric", "Diagram", "Callout", "Text",
   "Tabs", "Stack", "Details", "KeyValue", "List", "Chart", "Divider", "SegmentedBar",
   "Changes", "Snippet", "Findings", "Tests", "PullRequest", "Acceptance", "Threads",
-  "Code", "File", "Sources", "Commits", "Tree", "Image", "Logs", "Provenance",
+  "Code", "File", "Report", "Sources", "Commits", "Tree", "Image", "Logs", "Provenance",
   "Plan", "Timeline", "Decision", "Status", "Button", "Choice", "Slider", "Select",
 ] as const satisfies readonly ComponentName[];
 
 const signatures = COMMON.map((name) => callSignature(name, COMPONENTS[name])).join(" · ");
 
 export const AGENT_INSTRUCTIONS = `# BB inline UI
-Answer first. In final replies prefer a \`\`\`ui block for comparisons, flows, code or results worth inspecting. Plain prose for simple answers and passing checks. Don't repeat the card.
+Answer first. Prefer \`\`\`ui for comparisons, flows, code and results in final replies. Plain prose for simple answers and passing checks. Don't repeat cards.
 One statement per line; JS expressions; $n = 5 declares state. One Card:
 \`\`\`ui
 Card("Review", [Changes(), Steps([{title: "Check diff", status: "current"}])])
 \`\`\`
 ${signatures}
 ? optional; tone: good|warn|bad|info|neutral. Table rows are arrays. Changes() reads this checkout. Snippet lines start at 1.
-Use render_ui for files, inputs or sandboxed HTML apps; put its directive alone on a line instead of the spec. Load("$BB_THREAD_STORAGE/report.json") reads saved output; don't retype it. Label sample data with source: "illustrative".
-ui_examples: "index" for all components, "syntax" for inputs/actions, or a name for an example and report capture commands.`;
+For files, inputs or sandboxed HTML use render_ui; return only its directive for the card. Report(Load("$BB_THREAD_STORAGE/result.json")) auto-detects reports and searchable rows. Never retype output. Label sample data with source: "illustrative".
+ui_examples: "index" lists components; "syntax" covers inputs/actions; names give examples and commands.`;
 
 export const WEB_LOOKUPS_OFF = "Web lookups off: avoid Map, ImageSearch, Gallery searches and remote images.";
 export const AGENT_INSTRUCTIONS_WEB_OFF = `${AGENT_INSTRUCTIONS}\n${WEB_LOOKUPS_OFF}`;

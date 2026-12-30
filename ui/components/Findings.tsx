@@ -7,7 +7,7 @@
 // stands, the code at its line with the column underlined, the fix (a diff
 // where the tool gave edits) and its rule's docs; "Fix this" and "Fix all"
 // put the work still to fix in the user's message. Long reports page in.
-import { useContext, useMemo, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Markdown, UrlLink } from "@get-bb/plugin-sdk/app";
 import { Button as BaseButton } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -615,7 +615,12 @@ export function Findings({ props }: { props: Props }) {
   const placeMode: Mode = files === 0 && areas ? "area" : "file";
   const groupMode: Mode = mode === "severity" ? "severity" : placeMode;
   const filter: Show = lifecycle ? show : "all";
-  const listed = useMemo(() => (filter === "unresolved" ? findings.filter((item) => !isResolved(item)) : findings), [findings, filter]);
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const listed = useMemo(() => findings.filter(item =>
+    (filter !== "unresolved" || !isResolved(item)) &&
+    (!term || [item.title, item.file, item.rule, item.detail, item.severity, item.owner, item.id]
+      .some(value => value?.toLowerCase().includes(term)))), [findings, filter, term]);
   const groups = useMemo(
     () => (groupMode === "file" ? groupByFile(listed) : groupMode === "area" ? groupByArea(listed) : groupBySeverity(listed)),
     [listed, groupMode],
@@ -661,7 +666,7 @@ export function Findings({ props }: { props: Props }) {
   const toggle = (key: string) => setOpened((list) => (list.includes(key) ? list.filter((item) => item !== key) : [...list, key]));
   const display = (item: Finding) => (item.file === null ? null : displayPath(item.file, paths.root, paths.common));
   // "Fix" acts on what still needs a fix: not on fixes awaiting confirmation, nor on settled findings.
-  const fixable = lifecycle ? findings.filter(needsFix) : findings;
+  const fixable = lifecycle ? listed.filter(needsFix) : listed;
   const unresolved = findings.filter((item) => !isResolved(item)).length;
 
   return (
@@ -670,6 +675,12 @@ export function Findings({ props }: { props: Props }) {
         <ReportPathsContext value={paths}>
           <div className="flex min-w-0 flex-col gap-3">
             <Summary findings={findings} scale={scale} heading={heading} caption={caption} verdict={verdict} />
+            {(findings.length > 1 || query) && <div className="flex items-center gap-2 text-xs">
+              <input type="search" aria-label="Filter findings" placeholder="Filter by file, rule, severity or text…"
+                value={query} onChange={e => setQuery(e.target.value)}
+                className={cn("h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2", FOCUS_RING)} />
+              <span role="status" className="tabular-nums text-muted-foreground">{listed.length} of {findings.length}</span>
+            </div>}
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {findings.length > 1 ? (
@@ -695,7 +706,7 @@ export function Findings({ props }: { props: Props }) {
                   />
                 ) : null}
               </div>
-              {fixable.length === 0 ? (
+              {listed.length === 0 ? null : fixable.length === 0 ? (
                 <span className="text-xs leading-7 text-muted-foreground">Nothing left to fix</span>
               ) : (
                 <SendButton
@@ -707,7 +718,7 @@ export function Findings({ props }: { props: Props }) {
               )}
             </div>
             <div className="flex min-w-0 flex-col gap-2">
-              {listed.length === 0 ? (
+              {listed.length === 0 && term ? <p className="m-0 text-xs text-muted-foreground">No matching findings.</p> : listed.length === 0 ? (
                 <p className="m-0 flex items-center gap-1.5 border-t border-border/60 pt-2 text-xs leading-5 text-muted-foreground">
                   <Icon name="CircleCheck" aria-hidden className="size-3.5 text-success" />
                   Every finding is confirmed, rejected or won't be fixed.

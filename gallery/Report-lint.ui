@@ -1,0 +1,1 @@
+Card("Lint results", [Report(Load("data/eslint.json"))])

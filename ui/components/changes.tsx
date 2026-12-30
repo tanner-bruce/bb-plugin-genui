@@ -3,7 +3,8 @@
 // showed is kept per block, so an old reply keeps meaning what it meant; a
 // commit's changes never change and are read live.
 import { useId, useState, type ReactNode } from "react";
-import { experimental_Diff as HostDiff, useRpc } from "@get-bb/plugin-sdk/app";
+import { PatchExplorer } from "./PatchExplorer";
+import { useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
@@ -254,9 +255,13 @@ function emptySentence(view: ChangesView): string {
 function FileList({ threadId, target, view }: { threadId: string; target: ChangesTarget; view: ChangesView }) {
   const [expanded, setExpanded] = useState(false);
   const { outer, inner } = useSmoothHeight<HTMLDivElement, HTMLDivElement>();
+  const [query, setQuery] = useState("");
   if (view.files.length === 0) return <QuietLine className="px-3 py-2.5">{emptySentence(view)}</QuietLine>;
-  const collapsed = !expanded && view.files.length >= COLLAPSE_FROM;
-  const shown = collapsed ? view.files.slice(0, COLLAPSED_FILES) : view.files;
+  const term = query.trim().toLowerCase();
+  const files = term ? view.files.filter(file =>
+    [file.path, file.previousPath, CHANGE_LABEL[file.kind]].some(part => part?.toLowerCase().includes(term))) : view.files;
+  const collapsed = !expanded && files.length >= COLLAPSE_FROM;
+  const shown = collapsed ? files.slice(0, COLLAPSED_FILES) : files;
   const patches = new Map(view.patches.map((patch) => [patch.path, patch]));
   return (
     <div ref={outer} className={cn("min-w-0", SMOOTH_HEIGHT_CLASS)}>
@@ -266,6 +271,12 @@ function FileList({ threadId, target, view }: { threadId: string; target: Change
             Only {view.filter.join(", ")}
           </QuietLine>
         )}
+        {(view.files.length >= COLLAPSE_FROM || query) && <div className="flex items-center gap-2 px-3 py-2 text-xs">
+          <input type="search" aria-label="Filter changed files" placeholder="Filter by path or change type…"
+            value={query} onChange={e => setQuery(e.target.value)}
+            className={cn("h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2", FOCUS_RING)} />
+          <span role="status" className="tabular-nums text-muted-foreground">{files.length} of {view.files.length} files</span>
+        </div>}
         <ul aria-label="Changed files" className="m-0 flex min-w-0 list-none flex-col p-0">
           {shown.map((file) => (
             <FileRow
@@ -279,7 +290,7 @@ function FileList({ threadId, target, view }: { threadId: string; target: Change
             />
           ))}
         </ul>
-        {collapsed ? <ShowAll count={view.files.length} noun="files" onClick={() => setExpanded(true)} /> : null}
+        {collapsed ? <ShowAll count={files.length} noun="files" onClick={() => setExpanded(true)} /> : null}
         {view.listTruncated ? (
           <QuietLine icon="Info" className="border-t border-border/60 px-3 py-2">
             {view.stored ? "BB listed, or this snapshot kept, only part of the changed files." : "BB listed only part of the changed files."}
@@ -410,10 +421,6 @@ function FileRow({
   );
 }
 
-function DiffFrame({ children }: { children: ReactNode }) {
-  return <div className="max-h-96 min-w-0 overflow-auto border-t border-border/60 bg-background text-xs">{children}</div>;
-}
-
 function FileDiff({
   threadId,
   target,
@@ -431,7 +438,7 @@ function FileDiff({
 }) {
   if (file.diff === "binary") return <DiffNote icon="File">Binary file: there is no text diff to show.</DiffNote>;
   if (file.diff === "too-large") return <DiffNote icon="Info">BB doesn't show this diff: the file is too large.</DiffNote>;
-  if (patch !== null) return <PatchView patch={patch} />;
+  if (patch !== null) return <PatchView patch={patch} deleted={file.kind === "deleted"} />;
   if (!livePatches) {
     return (
       <DiffNote icon="Info">
@@ -439,7 +446,7 @@ function FileDiff({
       </DiffNote>
     );
   }
-  return <LivePatch threadId={threadId} target={target} path={file.path} />;
+  return <LivePatch threadId={threadId} target={target} path={file.path} deleted={file.kind === "deleted"} />;
 }
 
 function DiffNote({ icon, children }: { icon: string; children: ReactNode }) {
@@ -452,19 +459,17 @@ function DiffNote({ icon, children }: { icon: string; children: ReactNode }) {
   );
 }
 
-function PatchView({ patch }: { patch: FilePatch }) {
+function PatchView({ patch, deleted }: { patch: FilePatch; deleted: boolean }) {
   if (patch.patch.trim() === "") return <DiffNote icon="Info">No line changes: only the file's mode or name changed.</DiffNote>;
   return (
     <>
-      <DiffFrame>
-        <HostDiff patch={patch.patch} path={patch.path} overflow="scroll" />
-      </DiffFrame>
+      <PatchExplorer patch={patch.patch} path={patch.path} deleted={deleted} />
       {patch.truncated ? <DiffNote icon="Info">BB shortened this diff; open the file for all of it.</DiffNote> : null}
     </>
   );
 }
 
-function LivePatch({ threadId, target, path }: { threadId: string; target: ChangesTarget; path: string }) {
+function LivePatch({ threadId, target, path, deleted }: { threadId: string; target: ChangesTarget; path: string; deleted: boolean }) {
   const rpc = useRpc<typeof rpcContract>();
   const { query } = useProjectQuery<PatchesResult>(`patch\0${threadId}\0${JSON.stringify(target)}\0${path}`, () =>
     rpc.call("project_patches", { threadId, target: wireTarget(target), paths: [path] }),
@@ -473,5 +478,5 @@ function LivePatch({ threadId, target, path }: { threadId: string; target: Chang
   const answer = query.answer;
   if (!answer.ok) return <DiffNote icon="AlertCircle">{answer.message}</DiffNote>;
   const patch = answer.patches.find((candidate) => candidate.path === path);
-  return patch === undefined ? <DiffNote icon="Info">BB has no diff for this file any more.</DiffNote> : <PatchView patch={patch} />;
+  return patch === undefined ? <DiffNote icon="Info">BB has no diff for this file any more.</DiffNote> : <PatchView patch={patch} deleted={deleted} />;
 }

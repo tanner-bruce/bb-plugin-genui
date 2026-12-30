@@ -66,6 +66,16 @@ describe("renderReplyMarkdown", () => {
 });
 
 describe("checkSpec", () => {
+  it("can validate without generating a preview or reading project state", async () => {
+    const project = async (): Promise<never> => { throw new Error("preview only"); };
+    const spec = 'Card("Review", [Changes(), Report(Load("report.json"))])';
+    const valid = await checkSpec(spec, async () => ({ ok: true, value: [{ id: 42 }] }), undefined, project, undefined, false);
+    expect(valid).toEqual({ ok: true, report: "" });
+    const missing = await checkSpec(spec, async () => ({ ok: false, error: "not found" }), undefined, project, undefined, false);
+    expect(missing.ok).toBe(false);
+    expect(missing.report).toContain("report.json: not found");
+  });
+
   const noFiles = async (): Promise<LoadedData> => ({ ok: false, error: "unused" });
 
   it("reports what breaks once an input is used, though the initial render is clean", async () => {

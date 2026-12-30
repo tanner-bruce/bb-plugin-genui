@@ -24,7 +24,7 @@ const MAX_EVAL_DEPTH = 1_000;
 /** Data for callers that load no files: every `Load` reports it is still loading, every `Snippet` shows its loading state. */
 const NO_DATA: ReadonlyMap<string, LoadedData> = new Map();
 /** Components that credit the files their data came from (`loadedFrom`) when no `source:` says where. */
-const SOURCED: Partial<Record<string, true>> = { Table: true, Chart: true, Metric: true };
+const SOURCED: Partial<Record<string, true>> = { Table: true, Chart: true, Metric: true, Report: true };
 /**
  * Per program, the files each sourced call's arguments Load, found once by
  * following its names to their definitions: evaluation runs on every input

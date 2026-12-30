@@ -4,12 +4,12 @@
 import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
-  experimental_Diff as HostDiff,
   experimental_SourceCode as HostSourceCode,
   Markdown,
 } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
+import { PatchExplorer } from "./PatchExplorer";
 import { useCodeHeight } from "../codeHeight";
 import { useUiRuntime } from "../runtime";
 import { useSketchFont } from "../sketchFont";
@@ -225,37 +225,8 @@ export function Snippet({ props }: { props: Props }) {
   );
 }
 
-/** The file a unified patch changes, from its header: the new side, or the old one for a deletion. */
-function patchPath(patch: string): string | null {
-  // Only before the first hunk: a removed `-- comment` line inside one looks like a header.
-  const header = patch.split(/^@@/m)[0]!;
-  for (const match of header.matchAll(/^(?:\+\+\+|---) (?:[ab]\/)?(\S.*?)\s*$/gm)) {
-    if (match[1] !== "/dev/null") return match[1]!;
-  }
-  return /^diff --git a\/\S+ b\/(\S+)/m.exec(header)?.[1] ?? null;
-}
-
 export function Diff({ props }: { props: Props }) {
-  const patch = text(props.patch);
-  const path = patchPath(patch);
-  const lines = patch.split("\n");
-  const added = lines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length;
-  const removed = lines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length;
-  return (
-    <CodeFrame
-      caption={
-        <>
-          <span className="truncate text-foreground">{path ?? "diff"}</span>
-          <span className="shrink-0 tabular-nums text-success">+{added}</span>
-          <span className="shrink-0 tabular-nums text-destructive">−{removed}</span>
-        </>
-      }
-      actions={null}
-    >
-      {/* Without a header the host completes the patch from `path`. */}
-      <HostDiff patch={patch} path={path ?? "file"} overflow="scroll" />
-    </CodeFrame>
-  );
+  return <PatchExplorer patch={text(props.patch)} />;
 }
 
 /**

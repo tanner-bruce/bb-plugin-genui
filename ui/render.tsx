@@ -39,6 +39,7 @@ import { Entity, Hotspots, Sources } from "./components/references";
 import { SourceLine } from "./components/source";
 import { Scene } from "./components/Scene";
 import { Shader } from "./components/Shader";
+import { Report } from "./components/Report";
 import { StackTrace } from "./components/StackTrace";
 import { Table } from "./components/Table";
 import { Tests } from "./components/Tests";
@@ -61,6 +62,7 @@ const KEYED: Partial<Record<ComponentName, true>> = {
   FollowUps: true,
   List: true,
   Findings: true,
+  Report: true,
   Dependencies: true,
   Pipeline: true,
 };
@@ -144,6 +146,7 @@ const RENDERERS = {
   Roadmap,
   Status,
   Findings,
+  Report,
   Coverage,
   Pipeline,
   Dependencies,

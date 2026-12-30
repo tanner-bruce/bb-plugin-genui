@@ -62,6 +62,7 @@ const DATA_PREVIEW_CHARS = 600;
  * the file goes to $BB_THREAD_STORAGE.
  */
 const SOURCES = {
+  Report: "git diff > $BB_THREAD_STORAGE/changes.diff · or save JSON, CSV, TSV, JSONL, JUnit XML or text with its original extension. For capture commands request Tests, Findings, Coverage, etc.",
   Tests:
     'npx vitest run --reporter=json --outputFile=$BB_THREAD_STORAGE/vitest.json · npx jest --json --outputFile=$BB_THREAD_STORAGE/jest.json · pytest --junitxml=$BB_THREAD_STORAGE/junit.xml (any JUnit XML works)',
   Json: "curl -s -o $BB_THREAD_STORAGE/response.json <url> · <command> --json > $BB_THREAD_STORAGE/out.json",
@@ -94,7 +95,7 @@ const SOURCES = {
 
 // Match the first capture command. Teach copying a path, not a fixture's contents.
 const REPORT_FILES: Record<keyof typeof SOURCES, string> = {
-  Tests: "vitest.json", Json: "response.json", Logs: "build.log", StackTrace: "crash.txt",
+  Report: "changes.diff", Tests: "vitest.json", Json: "response.json", Logs: "build.log", StackTrace: "crash.txt",
   Findings: "eslint.json", Coverage: "coverage/lcov.info", Dependencies: "outdated.json",
   Pipeline: "run.json", Benchmark: "bench.json", Waterfall: "page.har", Treemap: "meta.json",
   Board: "tasks.json", Acceptance: "acceptance.json", Transcript: "hyp.json", Provenance: "trace.json",

@@ -256,7 +256,7 @@ export default async function plugin(bb: BbPluginApi) {
   const checkAnyImage = (threadId: string, src: string) =>
     /^https:\/\//i.test(src) ? web.checkImage(src) : checkThreadImage(bb, threadId, src);
 
-  const validateUiBlock = async (spec: string, language: "ui" | "app" | undefined, threadId: string) => {
+  const validateUiBlock = async (spec: string, language: "ui" | "app" | undefined, threadId: string, preview: boolean) => {
     const resolved: "ui" | "app" = language ?? (spec.trimStart().startsWith("<") ? "app" : "ui");
     const result =
       resolved === "app"
@@ -267,6 +267,7 @@ export default async function plugin(bb: BbPluginApi) {
             findImage,
             projectReader(project, environments, threadId),
             (src) => checkAnyImage(threadId, src),
+            preview,
           );
     return { language: resolved, ...result };
   };
@@ -287,7 +288,7 @@ export default async function plugin(bb: BbPluginApi) {
     }),
     presentation: { label: { pending: "Rendering UI", completed: "Rendered UI" }, suppress: true },
     async execute({ spec, language }, ctx) {
-      const checked = await validateUiBlock(spec, language, ctx.threadId);
+      const checked = await validateUiBlock(spec, language, ctx.threadId, false);
       if (!checked.ok) return { content: [{ type: "text", text: checked.report }], isError: true };
       const id = newUiId();
       await bb.storage.kv.set(`ui:${id}`, { source: spec, language: checked.language });
@@ -314,7 +315,7 @@ export default async function plugin(bb: BbPluginApi) {
     }),
     presentation: { label: { pending: "Checking UI", completed: "Checked UI" }, suppress: true },
     async execute({ spec, language }, ctx) {
-      const { ok, report } = await validateUiBlock(spec, language, ctx.threadId);
+      const { ok, report } = await validateUiBlock(spec, language, ctx.threadId, true);
       return { content: [{ type: "text", text: report }], isError: !ok };
     },
   });

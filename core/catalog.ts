@@ -520,6 +520,11 @@ export const COMPONENTS = {
   },
   // Dev: what tools print, read from the file the agent saved (Load), never
   // retyped: logs, errors, findings, CI runs, coverage, dependencies, timings.
+  Report: {
+    group: "Dev",
+    params: [{ name: "value", kind: "any" }, { name: "view", kind: "enum", values: ["auto", "rows", "json"], optional: true }],
+    summary: 'Report(Load(path)): detects engineering reports, searchable rows or JSON. Use "rows" for a list of records.',
+  },
   Logs: {
     group: "Dev",
     params: [

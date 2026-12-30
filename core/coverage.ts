@@ -142,7 +142,7 @@ function istanbulMetrics(fields: Fields): CoverageMetrics {
   };
 }
 
-function isIstanbulSummary(object: Fields): boolean {
+export function isIstanbulSummary(object: Fields): boolean {
   const total = fieldsOf(object.total);
   return total !== null && (istanbulRatio(total.lines) !== null || istanbulRatio(total.statements) !== null);
 }
@@ -162,7 +162,7 @@ function fromIstanbul(object: Fields): CoverageReport {
 // ---------------------------------------------------------------------------
 // lcov.info
 
-function isLcov(text: string): boolean {
+export function isLcov(text: string): boolean {
   return /^SF:/m.test(text) && /^end_of_record/m.test(text);
 }
 
@@ -241,7 +241,7 @@ function fromLcov(text: string): CoverageReport {
 // ---------------------------------------------------------------------------
 // coverage.py JSON
 
-function isCoveragePy(object: Fields): boolean {
+export function isCoveragePy(object: Fields): boolean {
   const files = fieldsOf(object.files);
   if (files === null) return false;
   const first = fieldsOf(Object.values(files)[0]);
@@ -298,7 +298,7 @@ function fromCoveragePy(object: Fields): CoverageReport {
 
 const GO_BLOCK = /^(.+):(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)$/;
 
-function isGoProfile(text: string): boolean {
+export function isGoProfile(text: string): boolean {
   return /^mode: (?:set|count|atomic)\s*$/m.test(text);
 }
 

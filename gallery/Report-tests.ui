@@ -1,0 +1,1 @@
+Card("Unit tests", [Report(Load("data/vitest-report.json"))])

@@ -1,0 +1,19 @@
+diff --git a/src/retry.ts b/src/retry.ts
+--- a/src/retry.ts
++++ b/src/retry.ts
+@@ -1,2 +1,2 @@
+-const attempts = 3;
++const attempts = 4;
+ const delay = 200;
+@@ -15,3 +15,3 @@ async function retry() {
+   if (retryable) {
+-    await wait(delay);
++    await wait(delay * attempt);
+   }
+diff --git a/src/retry.test.ts b/src/retry.test.ts
+--- a/src/retry.test.ts
++++ b/src/retry.test.ts
+@@ -9,2 +9,2 @@
+-  expect(calls).toBe(3);
++  expect(calls).toBe(4);
+ });

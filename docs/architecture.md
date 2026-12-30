@@ -370,6 +370,16 @@ the on-demand index lists it.
   report (`Load` reads `.xml` as JUnit), Json any value as a collapsible tree.
 - Dev: the agent saves what a tool printed to `$BB_THREAD_STORAGE` and
   Loads it; each component knows that tool's exact format.
+  - Report: `Report(Load(path))` uses the same shape detection in React
+    and markdown (`core/report.ts`). It delegates to the existing viewers,
+    or shows searchable, sortable rows for lists of objects. Other data
+    falls back to Json (Logs for plain text). Override detection with
+    `view: "rows"` or `view: "json"`. A source link names the file.
+    No history scan, model call or new file reader is involved.
+    Row search includes nested values across every page. Sorting preserves
+    source row numbers, and missing values come last. Numeric bars use
+    independent zero-based scales for each non-negative column, computed
+    over the complete dataset. Only a page of cells mounts at once.
   - Logs: a log or command output (ANSI, levels from any common format,
     JSON-line records, filters, search, folded repeats, tail first).
   - StackTrace: an error and its causes in JS, Python, Java/Kotlin, Go,
@@ -378,7 +388,11 @@ the on-demand index lists it.
     or Biome JSON, with the code at each finding, tool fixes as diffs and
     "Fix this" / "Fix all"; a review's verdict and each finding's lifecycle
     (open, fixed but unconfirmed, confirmed, rejected with counter-evidence,
-    deferred to an owner).
+    deferred to an owner). Search narrows the fix action to the matches.
+  - Diff and Changes share the host diff renderer with file and hunk
+    selection, unified/split layout and a current-checkout source jump.
+    The jump uses the first changed new-side line, not a context line.
+    For snapshots the current file may have moved on since the patch.
   - Coverage: istanbul summary, lcov, coverage.py JSON or Go profiles, with
     the uncovered lines shown in the code.
   - Dependencies: npm/pnpm outdated, npm/pnpm audit or pip outdated, grouped

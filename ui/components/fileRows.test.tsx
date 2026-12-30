@@ -10,11 +10,15 @@ import { AnswersContext, UiRuntimeContext, type UiRuntime } from "../runtime";
 import type { Props } from "../values";
 import { Acceptance } from "./Acceptance";
 import { Findings } from "./Findings";
+import { fireEvent } from "@testing-library/react";
+import { Report } from "./Report";
+import { Diff } from "./code";
 import { Provenance } from "./Provenance";
 
 // BB draws icons, links and markdown; here each is a plain element.
 vi.mock("@get-bb/plugin-sdk/app", async (importOriginal) => ({
   ...(await importOriginal<typeof PluginSdkApp>()),
+  experimental_Diff: ({ patch, view }: { patch: string; view: string }) => <pre data-layout={view}>{patch}</pre>,
   experimental_Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   Markdown: ({ children }: { children: string }) => <span>{children}</span>,
   UrlLink: ({ href, title, className, children }: { href: string; title?: string; className?: string; children: ReactNode }) => (
@@ -89,6 +93,63 @@ function press(text: string): void {
   if (button === undefined) throw new Error(`No button "${text}"`);
   act(() => button.click());
 }
+
+describe("Report exploration", () => {
+  it("sorts numerically, searches nested fields across pages, and opens the original line", () => {
+    const rows = Array.from({ length: 25 }, (_, i) => ({
+      latency: 100 - i * 4, file: "src/test.ts", line: i + 1, trace: { host: "worker-" + i },
+    }));
+    render(Report, { value: rows });
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(20);
+    press("Next");
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(5);
+    press("latency");
+    expect(container.querySelector("tbody button")?.getAttribute("aria-label")).toBe("Inspect row 25");
+    press("latency");
+    expect(container.querySelector("tbody button")?.getAttribute("aria-label")).toBe("Inspect row 1");
+    fireEvent.change(container.querySelector("input")!, { target: { value: "WORKER-23" } });
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+    press("▸");
+    expect(container.querySelector('[role="tree"]')).not.toBeNull();
+    fireEvent.click(container.querySelector('[aria-label="Open src/test.ts at line 24"]')!);
+    expect(openFile).toHaveBeenCalledWith("src/test.ts", 24);
+    fireEvent.change(container.querySelector("input")!, { target: { value: "missing" } });
+    expect(container.textContent).toContain("No matching rows");
+    press("Clear");
+    press("Raw data");
+    expect(container.querySelector("table")?.closest("[hidden]")).not.toBeNull();
+    expect(container.querySelector('[role="tree"]')).not.toBeNull();
+    press("Rows");
+    expect(container.querySelector("table")?.closest("[hidden]")).toBeNull();
+    expect(container.querySelector('[aria-sort="descending"]')).not.toBeNull();
+  });
+
+  it("filters detected findings and only proposes fixes for matches", () => {
+    render(Report, { value: [
+      { title: "Unused value", severity: "medium", file: "src/first.ts" },
+      { title: "Wrong unit", severity: "high", file: "src/second.ts" },
+    ] });
+    expect(container.textContent).toContain("Fix all 2");
+    fireEvent.change(container.querySelector("input")!, { target: { value: "second.ts" } });
+    expect(container.textContent).toContain("Wrong unit");
+    expect(container.textContent).not.toContain("Unused value");
+    expect(container.textContent).toContain("Fix it");
+  });
+
+  it("focuses a hunk, opens its first changed line, and never links a deleted file", () => {
+    const patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -2 +2 @@\n-x\n+y\n@@ -8,2 +8,2 @@\n foo\n-old\n+new\ndiff --git a/b b/b\ndeleted file mode 100644\n--- a/b\n+++ /dev/null\n@@ -1 +0,0 @@\n-z";
+    render(Diff, { patch });
+    press("Split");
+    expect(container.querySelector("pre")?.dataset.layout).toBe("split");
+    fireEvent.change(container.querySelector('[aria-label="Focus hunk"]')!, { target: { value: "1" } });
+    expect(container.querySelector("pre")?.textContent).not.toContain("+y");
+    fireEvent.click(container.querySelector('[aria-label="Open current a at line 9"]')!);
+    expect(openFile).toHaveBeenCalledWith("a", 9);
+    fireEvent.change(container.querySelector('[aria-label="Diff file"]')!, { target: { value: "1" } });
+    expect(container.querySelector('[aria-label^="Open current"]')).toBeNull();
+    expect(container.querySelector("pre")?.textContent).toContain("-z");
+  });
+});
 
 const icons = (element: Element) => [...element.querySelectorAll("[data-icon]")].map((icon) => icon.getAttribute("data-icon"));
 

@@ -134,6 +134,8 @@ import {
 import { readScene, type Shape } from "./scene";
 import { sameCaption, sourceCaption, sourceFileLabel, type SourceCaption } from "./source";
 import type { UiNode, Value } from "./types";
+import type { Fields as ReportRow } from "./perf-units";
+import { field as reportField, fieldText, reportColumns, reportNode, reportView } from "./report";
 
 const TONE_DOTS: Record<string, string> = { good: "🟢", warn: "🟠", bad: "🔴", info: "🔵", neutral: "⚪" };
 const STEP_MARKERS: Record<string, string> = { done: "✅ ", current: "▶️ ", blocked: "⛔ " };
@@ -449,7 +451,7 @@ function calendarMarkdown(label: string, days: Value | undefined): string {
 /** A node's markdown; a Table, Chart or Metric says where its numbers come from. */
 function block(node: UiNode): string {
   if (node.type === "Metric") return metricRun([node]);
-  if (node.type !== "Table" && node.type !== "Chart") return blockBody(node);
+  if (node.type !== "Table" && node.type !== "Chart" && node.type !== "Report") return blockBody(node);
   const caption = sourceCaption(node.props);
   return paragraphs([blockBody(node), caption === null ? "" : sourceText(caption)]);
 }
@@ -904,6 +906,21 @@ function blockBody(node: UiNode): string {
       return projectMarkdown(node);
     case "Tests":
       return testsMarkdown(props.results, inline(props.title));
+    case "Report": {
+      const view = reportView(props);
+      if (view !== "Rows") return blockBody(reportNode(view, props.value ?? null, node.key));
+      const rows = props.value as readonly ReportRow[];
+      if (!rows.length) return "_No rows._";
+      const columns = reportColumns(rows);
+      const shown = columns.slice(0, 8);
+      const preview = rows.slice(0, 20).map(row => shown.map(key => {
+        const text = fieldText(reportField(row, key));
+        return text.length > 120 ? text.slice(0, 119) + "…" : text;
+      }));
+      const summary = `${rows.length} rows · ${columns.length} columns`;
+      const clipped = rows.length > preview.length || shown.length < columns.length;
+      return paragraphs([clipped ? `${summary} (first ${preview.length} rows, ${shown.length} columns)` : summary, table(shown, preview)]);
+    }
     case "Json":
       return jsonMarkdown(props.value ?? null, inline(props.label));
     case "Plan":

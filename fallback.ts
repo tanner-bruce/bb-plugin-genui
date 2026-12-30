@@ -257,6 +257,7 @@ export async function checkSpec(
   find?: ImageFinder,
   project?: ProjectReader,
   image?: (src: string) => Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }>,
+  preview = true,
 ): Promise<{ readonly ok: boolean; readonly report: string }> {
   const compiled = compile(spec);
   if (compiled.program === null) {
@@ -277,8 +278,13 @@ export async function checkSpec(
     ...probed.failures.map(({ probe, diagnostics }) => `After ${probe.describe}:\n${formatDiagnostics(diagnostics)}`),
   ];
   const tried = probed.tried === 0 ? "" : ` Tried ${probed.tried} interaction${probed.tried === 1 ? "" : "s"}.`;
-  const preview = `Text version of what the user will see:\n\n${await rootsMarkdown(roots, find, project)}`;
+  // Publishing returns a directive, not a markdown preview. Don't format
+  // large reports or re-read project state for text that nobody consumes.
+  if (!preview) return problems.length === 0
+    ? { ok: true, report: "" }
+    : { ok: false, report: `Fix before replying:\n${problems.join("\n")}` };
+  const markdown = `Text version of what the user will see:\n\n${await rootsMarkdown(roots, find, project)}`;
   return problems.length === 0
-    ? { ok: true, report: `No errors.${tried} ${preview}` }
-    : { ok: false, report: `Fix before replying:\n${problems.join("\n")}\n\n${preview}` };
+    ? { ok: true, report: `No errors.${tried} ${markdown}` }
+    : { ok: false, report: `Fix before replying:\n${problems.join("\n")}\n\n${markdown}` };
 }

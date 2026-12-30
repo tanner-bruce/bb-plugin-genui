@@ -92,6 +92,26 @@ BB shows a card with a plan switch, a seat slider and a live total. Moving the s
 
 For anything the components can't express, such as a small game or a simulation, the agent writes an `app` block: a self-contained HTML page that runs in a sandboxed frame with no network access. Apps use BB's theme and an SVG kit for diagrams, keep their `localStorage` with the reply, follow the *Animations* setting, can put an answer in your message from a click (`genui.answer`), and open full screen or download as an HTML file. Agents get the full contract from `ui_examples(["app"])`, and `render_ui` checks an app before the reply.
 
+## Engineering reports
+
+Save the original output in a supported file and pass it to `Report`. For example:
+
+```sh
+git diff > "$BB_THREAD_STORAGE/changes.diff"
+```
+
+```ui
+Card("Working tree", [Report(Load("$BB_THREAD_STORAGE/changes.diff"))])
+```
+
+The same expression works with test, lint, coverage, dependency, CI, benchmark,
+HAR, trace and size reports. Keep the filename extension so Load parses it correctly.
+JSON, JSONL, CSV or TSV records become a filterable table: sort by a heading,
+expand a row to inspect nested values, or open a workspace file at its line.
+Use `Report(Load(path), "rows")` to bypass detection for records, or
+`Report(Load(path), "json")` to inspect the parsed data directly.
+Diff jumps open the current checkout, not a historical revision.
+
 ## Install
 
 ```sh

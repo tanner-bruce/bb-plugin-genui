@@ -378,7 +378,7 @@ function eslintRuleUrl(rule: string): string | null {
   }
 }
 
-function isEslintResults(value: Value | undefined): value is readonly Value[] {
+export function isEslintResults(value: Value | undefined): value is readonly Value[] {
   if (!Array.isArray(value)) return false;
   const first = fieldsOf(value[0]);
   return first !== null && typeof first.filePath === "string" && Array.isArray(first.messages);
@@ -595,7 +595,7 @@ const TSC_GLOBAL = /^(error|warning|message) (TS\d+): ?(.*)$/;
 const TSC_NOISE = /^\s*\d+\s{2,}|^\s*~+\s*$|^Found \d+ errors?\b|^\s*$/;
 
 /** Whether `text` reads as tsc's diagnostics (or tsc's empty output). */
-function isTscText(text: string): boolean {
+export function isTscText(text: string): boolean {
   if (text.trim() === "") return true;
   return plainLines(text).some((line) => TSC_LOCATED.test(line) || TSC_GLOBAL.test(line));
 }
@@ -640,7 +640,7 @@ function fromTsc(text: string): FindingsReport {
 // ---------------------------------------------------------------------------
 // Ruff
 
-function isRuff(value: readonly Value[]): boolean {
+export function isRuff(value: readonly Value[]): boolean {
   const first = fieldsOf(value[0]);
   return first !== null && typeof first.filename === "string" && fieldsOf(first.location) !== null && "code" in first;
 }
