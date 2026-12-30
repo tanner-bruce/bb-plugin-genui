@@ -4,59 +4,29 @@ The internals behind [the README](../README.md): how agents learn the language, 
 
 ## From instructions to a rendered block
 
-1. Sessions whose replies a person reads get four instruction sections from
-   `instructions.ts`. Threads spawned by another agent get none, and neither
-   do threads run by plugins other than side chat (for example workflows),
-   except the subthreads `bb genui ask` opens to try a prompt.
-   - `UI_REFERENCE` (the syntax; the Layout, Content, Data and Project
-     signatures, generated from the catalog; when to write ```app) rides on
-     the optional `check_ui` tool's instructions, and `UI_REFERENCE_MORE`
-     (Inputs, Widgets, Media, Dev, Manage, the icon names) on the optional
-     `ui_examples` tool's. BB places tool sections first.
-   - `CODE_WORK_INSTRUCTIONS` (`bb.agents.contributeInstructions`) comes
-     next: for each kind of engineering or management output, the command
-     that saves it and the component that shows it, with examples, and the
-     Evidence group's signatures (the reference sections are full). Replies
-     after a task are where models fall back to pasted output and markdown
-     tables. A contribution only gets the thread id, so it goes to the
-     threads `configure` last chose; BB resolves `configure` first within a
-     session's resolution.
-   - `AGENT_INSTRUCTIONS` (`bb.agents.configure`) comes last, closest to the
-     conversation. It says what the user wants shown (anything better seen
-     or used than read) and that a markdown table, numbered steps, pasted
-     code or an ASCII diagram is the wrong form for it; that the rest is
-     prose in the agent's own words, never a lone sentence over a card; and
-     that a block is skipped only when the whole reply is a few sentences
-     with nothing to see, "in doubt, add the block". A shape list names a
-     component for every kind of content. Only the message that ends the
-     turn may hold a block: progress notes, thinking and tool input stay
-     plain text, and nothing asks the user to decide mid-turn. Questions go
-     in one Form or one run of Buttons (see 6 below). "Read in BB, not a
-     terminal" is there for Claude Code, whose own system prompt says replies
-     show as markdown in a terminal. Examples here are what moves models:
-     the same calculator example stopped being followed when it sat in an
-     earlier section. While web lookups are off, `AGENT_INSTRUCTIONS_WEB_OFF`
-     swaps the Map example for a line saying so.
-   BB refuses a tool whose instructions pass 4,096 characters (the plugin
-   then fails to reload) and truncates the other sections there;
-   `instructions.test.ts` fails the build past that and compiles every
-   example. The four sections and the two tools cost 6,432 input tokens
-   per session (measured against a session without them); about 42% is the
-   component signatures, 42% the guidance. Formats a component can Load are
-   listed once, in the code-work section, not again in its summary. BB's
-   acp provider sends the instructions again, with every other plugin's,
-   each time it starts a new agent process for the thread, and earlier
-   copies stay in the context until it is compacted.
-2. The agent writes the UI inline in its reply, so a UI costs no extra model
-   call:
+1. `bb.agents.configure` gives human-facing sessions one short reference
+   from `instructions.ts` and two tools without attached instructions.
+   Agent workers and automations get neither. Side chats and explicitly
+   person-facing sessions (including `bb genui ask`) get the reference.
+   Web lookups off adds a local-files-only reminder.
+
+   The shortlist is based on distinct threads, not raw calls (one table
+   can contain many badges). Use `bb genui stats --json` to revisit it.
+   This is a static list: no history scan, personalization or database
+   access on the prompt path. Signatures come from the catalog. Tests
+   cap the instruction and tool description character budget, check worker
+   isolation and compile the default examples. Tool schemas and provider
+   wrapping cost additional tokens.
+2. Simple blocks can go directly in the reply. For files, interactions
+   and apps, `render_ui` validates, stores the source and returns a
+   `::ui{id="…"}` directive to paste instead of repeating the block.
    - ```ui blocks use the spec language, whose components are listed in
      `core/catalog.ts`.
    - ```app blocks hold a self-contained HTML document, for things the
-     components can't express. The reference line says what the page can
-     rely on; `ui_examples(["app"])` returns the whole contract (`APP_GUIDE`
-     in `examples.ts`) and the example pages in `gallery/app/`, which
-     `core/appLint.test.ts` keeps lint-clean.
-   - `check_ui` is optional: it compiles a block with its files loaded and
+     components can't express. `ui_examples(["app"])` returns the contract;
+     request `app-cache` or `app-catch` separately for sample pages.
+   - The legacy `check_ui` dry run (not advertised) shares validation with
+     `render_ui`. It compiles a block with its files loaded and
      returns the errors (wrong Snippet ranges, unreadable files) and the
      text version of what the user will see. It also tries the block's
      inputs the way a reader would (`core/probe.ts`, at most 24 per
@@ -73,9 +43,11 @@ The internals behind [the README](../README.md): how agents learn the language, 
      an error; dialogs, links that can't open, indexedDB, `genui` calls
      outside a function and 100vh heights are warnings. Only errors set
      `isError`. Apps may be 100,000 characters; ```ui specs keep 20,000.
-   - `ui_examples` is optional: it returns the gallery examples of the
-     components named (`examples.ts`), with their data files; "app"
-     returns the app guide.
+   - `ui_examples` accepts `index` for grouped component names, `syntax`
+     for expressions and actions, or a component name for a signature and
+     one example. Report components default to a capture command and Load
+     recipe. Request named variants such as `Tests-junit`, `Tests-gallery`
+     or `Chart-pie` for the specific gallery spec and any data previews.
 3. Rendering depends on the BB version:
    - With BB's merged `experimental_codeFenceRenderer` slot (#5387), BB
      hands each fence to `ui/SlotFence.tsx` with `code`, `language`,
@@ -368,7 +340,7 @@ The internals behind [the README](../README.md): how agents learn the language, 
 `core/catalog.ts` is the single source of truth: the validator checks specs
 against it, `ui/render.tsx` maps every entry to a renderer (a missing one
 fails to typecheck), `core/markdown.ts` gives each a plain-markdown form, and
-the instructions list it.
+the on-demand index lists it.
 
 - Layout: Card, Row, Stack, Grid, Tabs, Details, Divider, Carousel
 - Content: Text, Callout, Metric, Badge, Icon, KeyValue, Image, File,
@@ -453,7 +425,7 @@ the instructions list it.
   t = 1.5, parses each shader pass with `core/glsl-check.ts` (errors by
   pass and line; server only, so the GLSL parser stays out of the page) and
   reports model, environment and texture files it can't read. The
-  instructions carry one brief line; `ui_examples` returns the full API.
+  `ui_examples` tool returns the full API on demand.
   Scene renders with three.js (`ui/components/sceneWorld.ts`): a key light
   with soft shadows on an invisible catcher, bloom from `glow`, physical
   glass with dispersion, PMREM environments, objects reused by index across

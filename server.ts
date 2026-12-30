@@ -1,9 +1,6 @@
-// bb-plugin-genui backend. Agents write ```ui and ```app blocks straight into
-// their replies, so a UI costs no extra model call. The backend:
-// - decides which sessions are told about the blocks, in three sections: the
-//   language reference (the instructions of the optional check_ui and
-//   ui_examples tools, which let an agent verify a block or see working
-//   examples first) and the rules with worked examples (configure instructions),
+// bb-plugin-genui backend:
+// - offers compact inline UI instructions to human-facing sessions,
+// - validates and stores render_ui specs and serves on-demand examples,
 // - loads the files specs reference with Load(path) and Snippet(path), and
 //   the images Image(path) shows,
 // - renders replies as plain markdown for clients that don't run the UI
@@ -51,7 +48,7 @@ import {
   type EnvironmentsResult,
 } from "./core/project";
 import { examplesReport } from "./examples";
-import { AGENT_INSTRUCTIONS, AGENT_INSTRUCTIONS_WEB_OFF, CODE_WORK_INSTRUCTIONS, UI_REFERENCE, UI_REFERENCE_MORE } from "./instructions";
+import { AGENT_INSTRUCTIONS, AGENT_INSTRUCTIONS_WEB_OFF } from "./instructions";
 import { foundImageSchema, wikiPhotoSchema } from "./web/commons";
 import { locatedSchema } from "./web/geocode";
 import { createWebLookups, MAX_TILE_ZOOM } from "./web/lookups";
@@ -71,9 +68,6 @@ function newUiId(): string {
   for (let index = 0; index < 10; index++) id += UI_ID_ALPHABET[bytes[index]! % UI_ID_ALPHABET.length];
   return id;
 }
-
-/** Thread ids kept for the code-work instruction section (see configure). */
-const MAX_PERSON_THREADS = 10_000;
 
 /** Declared here so BB lists it; the page reads it (ui/components/motion.ts). */
 export const MOTION_SETTINGS = {
@@ -285,9 +279,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.agents.registerTool({
     name: "render_ui",
-    description:
-      'Validates and publishes an inline UI block or sandboxed HTML app in one step so broken cards and dead images never reach the user. Checks compile errors, Load/Snippet files, local and remote https images (Image, Gallery, Compare, Hotspots, Entity, OptionCards), and interactive state changes. On success, returns a ::ui{id="..."} line to include verbatim in your reply. On error, returns the exact diagnostics to fix before replying.',
-    instructions: UI_REFERENCE,
+    description: "Validate and store a UI spec or sandboxed HTML app. Fix reported errors; return the ::ui directive verbatim.",
     parameters: z.object({
       // A ```ui spec has its own, smaller cap, which compile reports.
       spec: z.string().min(1).max(MAX_APP_CHARS).describe("The UI spec or HTML app source, without ``` fence lines"),
@@ -329,9 +321,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.agents.registerTool({
     name: "ui_examples",
-    description:
-      "Returns working ```ui examples of the components you name (from the plugin's gallery), with each component's signature. Optional; use it for a component you haven't written before.",
-    instructions: UI_REFERENCE_MORE,
+    description: "UI signatures and examples by name or variant (Chart-pie); index, syntax, app for guides.",
     parameters: z.object({
       components: z.array(z.string().min(1).max(40)).min(1).max(6).describe('Component names, e.g. ["Map", "Chart"]'),
     }),
@@ -342,11 +332,6 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  // Threads configure last found to have a person reading their replies. BB
-  // resolves configure before it asks instruction contributors, within the
-  // same session resolution, so the code-work section below reaches exactly
-  // the sessions that get the other three. Bounded; oldest forgotten first.
-  const personThreads = new Set<string>();
   bb.agents.configure((context) => {
     // Only sessions whose replies a person reads in chat: not threads another
     // agent spawned (their reply goes back to that agent) and not threads a
@@ -356,14 +341,10 @@ export default async function plugin(bb: BbPluginApi) {
       context.pluginMetadata.audience === "person" ||
       (context.thread.parentThreadId === null &&
         (context.origin.pluginId === null || context.origin.pluginId === "side-chat"));
-    personThreads.delete(context.thread.id);
     if (!forPerson) return { tools: [], skills: [] };
-    personThreads.add(context.thread.id);
-    if (personThreads.size > MAX_PERSON_THREADS) personThreads.delete(personThreads.values().next().value!);
     const instructions = web.isOn() ? AGENT_INSTRUCTIONS : AGENT_INSTRUCTIONS_WEB_OFF;
     return { tools: ["render_ui", "ui_examples"], skills: [], instructions };
   });
-  bb.agents.contributeInstructions(({ threadId }) => (personThreads.has(threadId) ? CODE_WORK_INSTRUCTIONS : null));
 
   bb.rpc.register(rpcContract, {
     async get_ui({ id }) {

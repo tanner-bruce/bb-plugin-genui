@@ -90,15 +90,18 @@ BB shows a card with a plan switch, a seat slider and a live total. Moving the s
   </tr>
 </table>
 
-For anything the components can't express, such as a small game or a simulation, the agent writes an `app` block: a self-contained HTML page that runs in a sandboxed frame with no network access. Apps use BB's theme and an SVG kit for diagrams, keep their `localStorage` with the reply, follow the *Animations* setting, can put an answer in your message from a click (`genui.answer`), and open full screen or download as an HTML file. Agents get the full contract from `ui_examples(["app"])`, and `check_ui` checks an app before the reply.
+For anything the components can't express, such as a small game or a simulation, the agent writes an `app` block: a self-contained HTML page that runs in a sandboxed frame with no network access. Apps use BB's theme and an SVG kit for diagrams, keep their `localStorage` with the reply, follow the *Animations* setting, can put an answer in your message from a click (`genui.answer`), and open full screen or download as an HTML file. Agents get the full contract from `ui_examples(["app"])`, and `render_ui` checks an app before the reply.
 
 ## Install
 
 ```sh
-bb plugin install https://github.com/ComicBit/bb-plugin-genui.git
+# From this fork's checkout
+npm ci
+bb plugin build
+bb plugin install .
 ```
 
-Requires BB 0.45 or later. Agent sessions started after the install pick up the components. To update later, run `bb plugin update genui`; what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+Requires BB 0.45 or later. Agent sessions started after the install pick up the components. Keep the checkout in place. After updating its sources, rebuild and run `bb plugin reload genui`.
 
 To try it, ask an agent something with a shape: *"Compare Postgres, SQLite and DuckDB for a local analytics tool"*, *"Plan a two-day trip to Lisbon"*, *"Run the tests and show me what failed"*. Or let the plugin open a subthread for you:
 
@@ -108,7 +111,7 @@ bb genui ask "Plan a two-day trip to Lisbon"
 
 ## What it costs, and what it touches
 
-- **Tokens.** Sessions whose replies you read get about 15 KB of instructions (6,432 tokens, measured) that teach the components. Worker threads that another agent spawns get none. A UI costs no extra model call: it is part of the reply. BB sends the instructions again each time it restarts the agent process for a thread, and those copies stay in the context until it is compacted.
+- **Context.** Human-facing sessions get a short reference for common components. Workers get none. Simple cards go directly in the reply; `render_ui` validates file-backed or interactive cards and returns a directive. `ui_examples` provides the full index, syntax, individual examples and report capture commands only on request.
 - **Web lookups**, on by default and controlled by the plugin's *Web lookups* setting. They run on the BB server, never in the page: photo search on Wikimedia Commons (ImageSearch), the lead photo of a Wikipedia article a Map place names (en.wikipedia.org and Commons), place names to coordinates with Photon (Map), map tiles from OpenStreetMap, and https images a UI shows, fetched through a proxy that refuses private addresses. Each service sees your IP address and what is looked up (the search words, the article titles, the place names, the map area), never the rest of the thread. With the setting off, nothing is fetched and the components say so.
 - **Files.** Components read only the thread's workspace, its thread storage and `/tmp`. Screenshots returned from external tool/cache directories must first be copied into one of those locations. `check_ui` verifies local images in Image, Gallery, Compare, Hotspots and Entity with the same sandboxed image loader as the renderer, including missing-file and size failures.
 - **Size and GPU.** The 3D components bundle three.js, so the plugin's page code is about 1.6 MB (0.9 MB without them). A Scene or Shader holds a WebGL context only while it is near the screen, at most six at once; the others show their last frame as an image.

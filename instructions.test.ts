@@ -1,51 +1,83 @@
+import { createFakePluginHost, makePluginAgentConfigurationContext } from "@get-bb/plugin-sdk/testing";
 import { describe, expect, it } from "vitest";
 import { ACTIONS, COMPONENTS } from "./core/catalog";
-import { collectLoads, compile, dataKey, evaluate, formatDiagnostics, initialState, type LoadedData } from "./core";
-import {
-  AGENT_INSTRUCTIONS,
-  AGENT_INSTRUCTIONS_WEB_OFF,
-  CODE_WORK_INSTRUCTIONS,
-  UI_REFERENCE,
-  UI_REFERENCE_MORE,
-  WEB_LOOKUPS_OFF,
-} from "./instructions";
+import { compile, evaluate, formatDiagnostics, initialState } from "./core";
+import { listGallery } from "./data-source";
+import { examplesReport } from "./examples";
+import { AGENT_INSTRUCTIONS, AGENT_INSTRUCTIONS_WEB_OFF, SYNTAX, WEB_LOOKUPS_OFF } from "./instructions";
+import plugin from "./server";
 
-describe("agent instructions", () => {
-  // BB refuses a tool whose instructions pass 4096 characters (the plugin then
-  // fails to load) and truncates the configure and contributed sections there.
-  it("fit BB's 4096-character cap per section", () => {
-    expect(AGENT_INSTRUCTIONS.length).toBeLessThanOrEqual(4096);
-    expect(AGENT_INSTRUCTIONS_WEB_OFF.length).toBeLessThanOrEqual(4096);
-    expect(CODE_WORK_INSTRUCTIONS.length).toBeLessThanOrEqual(4096);
-    expect(UI_REFERENCE.length).toBeLessThanOrEqual(4096);
-    expect(UI_REFERENCE_MORE.length).toBeLessThanOrEqual(4096);
-  });
+function checkExamples(text: string) {
+  const examples = [...text.matchAll(/```ui\n([\s\S]*?)\n```/g)];
+  expect(examples, text).toHaveLength(1);
+  const compiled = compile(examples[0]![1]!);
+  expect(formatDiagnostics(compiled.diagnostics.filter(d => d.severity === "error")), text).toBe("");
+  return compiled.program!;
+}
 
-  // A replace that silently matches nothing would keep teaching Map while lookups are off.
-  it("swap the Map example for the off note while web lookups are off", () => {
+describe("agent context", () => {
+  it("budgets the human session and leaves workers alone", async () => {
+    const host = createFakePluginHost({ pluginId: "genui" });
+    await plugin(host.bb);
+    const config = (parentThreadId: string | null, audience = "") =>
+      host.harness.resolveAgentConfiguration(makePluginAgentConfigurationContext({
+        thread: { parentThreadId }, pluginMetadata: { audience }, origin: { pluginId: null },
+      }));
+    const human = await config(null);
+    expect(human.instructions).toBe(AGENT_INSTRUCTIONS);
+    expect(human.tools.map(t => t.name)).toEqual(["render_ui", "ui_examples"]);
+    for (const tool of human.tools) expect(tool.instructions).toBeNull();
+    expect(AGENT_INSTRUCTIONS_WEB_OFF.length + human.tools.map(t => t.description).join("").length).toBeLessThan(2500);
     expect(AGENT_INSTRUCTIONS_WEB_OFF).toContain(WEB_LOOKUPS_OFF);
-    expect(AGENT_INSTRUCTIONS_WEB_OFF).not.toContain("Map(");
+    expect((await config("thr_parent", "person")).instructions).toBe(AGENT_INSTRUCTIONS);
+    const worker = await config("thr_parent");
+    expect(worker.tools).toEqual([]);
+    expect(worker.instructions).toBeFalsy();
   });
 
-  // The Evidence group's signatures ride on the code-work section, which every session that gets the references also gets.
-  it("list every component and action the parser accepts", () => {
-    const reference = `${UI_REFERENCE}\n${UI_REFERENCE_MORE}\n${CODE_WORK_INSTRUCTIONS}`;
-    for (const name of [...Object.keys(COMPONENTS), ...Object.keys(ACTIONS)]) {
-      expect(reference, name).toContain(`${name}(`);
+  it("keeps syntax and actions on demand", async () => {
+    for (const help of [AGENT_INSTRUCTIONS, SYNTAX]) {
+      const program = checkExamples(help);
+      expect(evaluate(program, initialState(program)).diagnostics).toEqual([]);
+    }
+    expect((await examplesReport(["syntax"])).text).toBe(SYNTAX);
+    for (const name of Object.keys(ACTIONS)) expect(SYNTAX).toContain(name + "(");
+  });
+
+  it("discovers every component and compiles its default example", async () => {
+    const index = (await examplesReport(["index"])).text.split(/\s+/);
+    for (const name of Object.keys(COMPONENTS)) {
+      expect(index).toContain(name);
+      const { ok, text } = await examplesReport([name]);
+      expect(ok, name).toBe(true);
+      expect(text).toContain("## " + name + "(");
+      checkExamples(text);
     }
   });
 
-  it("carry examples that compile and render without errors", () => {
-    const examples = [...`${AGENT_INSTRUCTIONS}\n${CODE_WORK_INSTRUCTIONS}`.matchAll(/```ui\n([\s\S]*?)\n```/g)].map((match) => match[1]);
-    expect(examples.length).toBeGreaterThan(3);
-    for (const example of examples) {
-      const compiled = compile(example);
-      expect(formatDiagnostics(compiled.diagnostics), example).toBe("");
-      const program = compiled.program!;
-      // Example paths are illustrative: each Load reads as an empty report.
-      const data = new Map<string, LoadedData>(collectLoads(program).map((request) => [dataKey(request), { ok: true, value: [] }]));
-      const { diagnostics } = evaluate(program, initialState(program, data), data);
-      expect(diagnostics, example).toEqual([]);
+  it("can request each gallery variant directly through the tool's name limit", async () => {
+    for (const file of await listGallery()) {
+      if (!file.includes("-")) continue;
+      const variant = file.slice(0, -3);
+      expect(variant.length).toBeLessThanOrEqual(40);
+      const result = await examplesReport([variant]);
+      expect(result.ok, variant).toBe(true);
+      checkExamples(result.text);
     }
+  });
+
+  it("offers targeted variants without dumping fixtures, duplicates or whole apps", async () => {
+    const reports = await examplesReport(["Tests", "Findings", "Tests"]);
+    expect(reports.text).toContain('Load("$BB_THREAD_STORAGE/vitest.json")');
+    expect(reports.text).toContain("Findings-eslint");
+    expect(reports.text.match(/## Tests\(/g)).toHaveLength(1);
+    expect(reports.text.length).toBeLessThan(1600);
+    expect((await examplesReport(["Findings-eslint"])).text).toContain('Load("data/eslint.json")');
+    expect((await examplesReport(["Tests-gallery"])).text).toContain("Unit tests");
+    expect((await examplesReport(["Chart-madeup", "../bad"])).ok).toBe(false);
+    const guide = (await examplesReport(["app"])).text;
+    expect(guide).toContain("app-cache");
+    expect(guide).not.toMatch(/<!doctype/i);
+    expect((await examplesReport(["app-cache"])).text).toContain("```app\n");
   });
 });

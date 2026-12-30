@@ -5,6 +5,7 @@
 // pages in gallery/app/ (appLint.test.ts keeps them lint-clean).
 import { readFile } from "node:fs/promises";
 import { collectLoads, compile } from "./core";
+import { SYNTAX } from "./instructions";
 import { COMPONENTS, componentSignature, type ComponentName } from "./core/catalog";
 import { listGallery, loadGalleryFile, packagePath, readGallerySpec } from "./data-source";
 
@@ -41,14 +42,15 @@ const APP_EXAMPLES = [
   { file: "catch.html", shows: "a canvas game: one loop with Pause, sized to its container and devicePixelRatio, theme colours, the best score kept in localStorage, genui.answer in a click" },
 ];
 
-async function appGuide(): Promise<string> {
-  const examples = await Promise.all(
-    APP_EXAMPLES.map(async ({ file, shows }) => {
-      const source = (await readFile(packagePath("gallery", "app", file), "utf8")).trimEnd();
-      return `Example, ${shows}:\n\`\`\`app\n${source}\n\`\`\``;
-    }),
-  );
-  return [APP_GUIDE, ...examples].join("\n");
+const APP_INDEX = APP_EXAMPLES.map(({ file, shows }) => `app-${file.replace(".html", "")}: ${shows}`).join("\n");
+
+function componentIndex(): string {
+  const groups = new Map<string, string[]>();
+  for (const [name, { group }] of Object.entries(COMPONENTS)) {
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(name);
+  }
+  return [...groups].map(([group, names]) => `${group}: ${names.join(" ")}`).join("\n");
 }
 
 /** Per example, how much of each file it Loads is shown. */
@@ -59,7 +61,7 @@ const DATA_PREVIEW_CHARS = 600;
  * Load reads it. Gallery examples Load gallery files (`data/…`); in a thread
  * the file goes to $BB_THREAD_STORAGE.
  */
-const SOURCES: Partial<Record<ComponentName, string>> = {
+const SOURCES = {
   Tests:
     'npx vitest run --reporter=json --outputFile=$BB_THREAD_STORAGE/vitest.json · npx jest --json --outputFile=$BB_THREAD_STORAGE/jest.json · pytest --junitxml=$BB_THREAD_STORAGE/junit.xml (any JUnit XML works)',
   Json: "curl -s -o $BB_THREAD_STORAGE/response.json <url> · <command> --json > $BB_THREAD_STORAGE/out.json",
@@ -88,6 +90,14 @@ const SOURCES: Partial<Record<ComponentName, string>> = {
     "whisper-cli -m ggml-base.en.bin -f call.wav -ojf -of $BB_THREAD_STORAGE/hyp (whisper.cpp) · whisper --word_timestamps True --output_format json · an .srt or .vtt as {name, text: Load(…)} · the reference as {name: \"Reference\", text} or timed words; audio: wav, mp3, m4a, flac, ogg (25 MB)",
   Provenance:
     "append one stage per step to $BB_THREAD_STORAGE/trace.json as you go: {name, status, facts: {branch: git branch --show-current, sha: git rev-parse HEAD, build, device, url}, evidence: the log or receipt path}; pass what was asked for as expected",
+} satisfies Partial<Record<ComponentName, string>>;
+
+// Match the first capture command. Teach copying a path, not a fixture's contents.
+const REPORT_FILES: Record<keyof typeof SOURCES, string> = {
+  Tests: "vitest.json", Json: "response.json", Logs: "build.log", StackTrace: "crash.txt",
+  Findings: "eslint.json", Coverage: "coverage/lcov.info", Dependencies: "outdated.json",
+  Pipeline: "run.json", Benchmark: "bench.json", Waterfall: "page.har", Treemap: "meta.json",
+  Board: "tasks.json", Acceptance: "acceptance.json", Transcript: "hyp.json", Provenance: "trace.json",
 };
 
 /**
@@ -145,30 +155,52 @@ async function describe(name: string): Promise<string> {
   return parts.join("\n");
 }
 
-/** The tool's text: each requested component's signature and its examples, or the app guide for "app". */
+/** One example per name. Variants are addressable without paying for all of them. */
 export async function examplesReport(components: readonly string[]): Promise<{ ok: boolean; text: string }> {
-  const names = await listGallery();
   const sections: string[] = [];
+  let names: string[] | undefined;
   let ok = true;
-  for (const component of components) {
-    if (component.toLowerCase() === "app") {
-      sections.push(await appGuide());
+  for (const request of new Set(components)) {
+    const key = request.toLowerCase();
+    if (key === "index" || key === "syntax" || key === "app") {
+      sections.push(key === "index" ? componentIndex() : key === "syntax" ? SYNTAX : `${APP_GUIDE}\nExamples:\n${APP_INDEX}`);
       continue;
     }
+    const app = APP_EXAMPLES.find(({ file }) => `app-${file}` === `${key}.html`);
+    if (app) {
+      const source = await readFile(packagePath("gallery", "app", app.file), "utf8");
+      sections.push(`\`\`\`app\n${source.trimEnd()}\n\`\`\``);
+      continue;
+    }
+    const component = request.split("-")[0]!;
     if (!isComponentName(component)) {
       ok = false;
-      sections.push(`${component}: not a component.`);
+      sections.push(`${request}: unknown. Request "index" for component names.`);
       continue;
     }
-    const examples = examplesOf(names, component).slice(0, 3);
-    const described = await Promise.all(examples.map(describe));
-    const source = SOURCES[component];
+    names ??= await listGallery();
+    const examples = examplesOf(names, component);
+    const report = Object.hasOwn(SOURCES, component) ? component as keyof typeof SOURCES : undefined;
+    const file = request === component || (report && request === `${component}-gallery`)
+      ? examples[0]
+      : examples.find((name) => name === `${request}.ui`);
+    const variants = examples.filter((name) => name !== file && name !== `${component}.ui`).map((name) => name.slice(0, -3));
+    if (!file && request !== component) {
+      ok = false;
+      sections.push(`${request}: unknown variant. Try ${[component, ...variants].join(", ")}.`);
+      continue;
+    }
+    if (report) variants.unshift(`${component}-gallery`);
+    const recipe = report && request === component
+      ? `\`\`\`ui\nCard("Report", [${report}(Load("$BB_THREAD_STORAGE/${REPORT_FILES[report]}"))])\n\`\`\``
+      : undefined;
     sections.push(
       [
         `## ${componentSignature(component)}`,
-        ...(source === undefined ? [] : [`Save the data with: ${source}`]),
+        ...(report ? [`Save the data with: ${SOURCES[report]}`] : []),
         ...(NOTES[component] === undefined ? [] : [NOTES[component]]),
-        ...(described.length > 0 ? described : ["No example yet."]),
+        recipe ?? (file ? await describe(file) : "No example yet."),
+        ...(request === component && variants.length ? [`Variants: ${variants.join(", ")}`] : []),
       ].join("\n"),
     );
   }
